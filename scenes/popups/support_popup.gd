@@ -85,12 +85,18 @@ func _build_ui() -> void:
 	bg_panel.add_child(vbox)
 
 	var ad_mgr = get_tree().root.get_node_or_null("AdManager") if is_inside_tree() else null
-	var is_no_ads: bool = forced_kind == "" and ad_mgr != null and "no_fill_this_launch" in ad_mgr and ad_mgr.no_fill_this_launch
+	var is_no_ads: bool = forced_kind == "" and ad_mgr != null and (("no_fill_this_launch" in ad_mgr and ad_mgr.no_fill_this_launch) or (ad_mgr.has_method("is_ad_free") and ad_mgr.is_ad_free()))
 
 	var gm = get_tree().root.get_node_or_null("GameManager") if is_inside_tree() else null
 	var kind: String = forced_kind
 	if kind == "":
-		kind = gm.pick_random_support_popup() if gm != null and gm.has_method("pick_random_support_popup") else ["rate", "share", "coffee"][randi() % 3]
+		var pool: Array[String] = ["share"]
+		if ad_mgr == null or not ("app_rated" in ad_mgr and ad_mgr.app_rated):
+			pool.append("rate")
+		if ad_mgr == null or not ("coffee_bought" in ad_mgr and ad_mgr.coffee_bought):
+			pool.append("coffee")
+		var picked: String = gm.pick_random_support_popup() if gm != null and gm.has_method("pick_random_support_popup") else pool[randi() % pool.size()]
+		kind = picked if picked in pool else pool[randi() % pool.size()]
 
 	var header_txt := "Rate Boy Favorite Collection!"
 	var body_txt := "Love sneaking past Granny? A quick 5-star review on Google Play helps us add new levels & gadgets!"

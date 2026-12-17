@@ -60,3 +60,15 @@ key.properties
 **/key.properties
 keystore_credentials*
 
+# AI / Agent & Internal Docs
+README.md
+AGENTS.md
+GEMINI.md
+CLAUDE.md
+BASE_GAME_GUIDE.md
+IMPLEMENTATION_PLAN.md
+ADMOB_POLICY_STANDARD.md
+**/SKILL.md
+docs/*.md
+
+

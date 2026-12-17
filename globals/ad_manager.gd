@@ -98,18 +98,32 @@ var _is_ad_showing: bool = false
 var levels_since_last_interstitial: int = 0
 const INTERSTITIAL_LEVEL_INTERVAL: int = 3
 const MIN_INTERSTITIAL_INTERVAL_SEC: float = 120.0
+const MIN_SESSION_SECONDS_BEFORE_INTERSTITIAL: float = 60.0
+const INTERSTITIAL_COOLDOWN_AFTER_REWARDED_SEC: float = 90.0
 const MAX_INTERSTITIALS_PER_HOUR: int = 10
 const ROLLING_HOUR_SEC: float = 3600.0
 const BACKOFF_BASE_SEC: float = 2.0
 const BACKOFF_MAX_SEC: float = 64.0
 const BACKOFF_MAX_ATTEMPTS: int = 6
+const STREAK_DAYS_FOR_AD_FREE: int = 4
+const STREAK_SAVE_PATH: String = "user://candyboy_streak_support.cfg"
 
+var session_start_unix_sec: float = 0.0
 var last_interstitial_unix_sec: float = -999999.0
+var last_rewarded_unix_sec: float = -999999.0
 var interstitial_timestamps_sec: Array[float] = []
 var gameplay_active: bool = false
 var _banner_retry_attempt: int = 0
 var _interstitial_retry_attempt: int = 0
 var _rewarded_retry_attempt: int = 0
+
+# Persisted Support & 4-Day Streak Ad-Free State
+var app_rated: bool = false
+var coffee_bought: bool = false
+var open_streak_days: int = 0
+var last_open_date: String = ""
+var ad_free_until_unix: int = 0
+var pending_streak_ad_free_notice: bool = false
 
 func _enter_tree() -> void:
 	instance = self
@@ -128,10 +142,68 @@ func _load_local_ad_ids() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	session_start_unix_sec = Time.get_unix_time_from_system()
+	_load_streak_and_support_state()
+	record_app_open_streak()
 	_load_local_ad_ids()
 	print("[AdManager] Initializing AdManager...")
 	call_deferred("_startup_services")
 	call_deferred("_start_billing")
+
+func is_ad_free() -> bool:
+	if is_ads_removed:
+		return true
+	if ad_free_until_unix > 0 and int(Time.get_unix_time_from_system()) < ad_free_until_unix:
+		return true
+	return false
+
+func _load_streak_and_support_state() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(STREAK_SAVE_PATH) != OK:
+		return
+	app_rated = bool(cfg.get_value("support", "app_rated", false))
+	coffee_bought = bool(cfg.get_value("support", "coffee_bought", false))
+	open_streak_days = int(cfg.get_value("streak", "open_streak_days", 0))
+	last_open_date = str(cfg.get_value("streak", "last_open_date", ""))
+	ad_free_until_unix = int(cfg.get_value("streak", "ad_free_until_unix", 0))
+
+func _save_streak_and_support_state() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("support", "app_rated", app_rated)
+	cfg.set_value("support", "coffee_bought", coffee_bought)
+	cfg.set_value("streak", "open_streak_days", open_streak_days)
+	cfg.set_value("streak", "last_open_date", last_open_date)
+	cfg.set_value("streak", "ad_free_until_unix", ad_free_until_unix)
+	cfg.save(STREAK_SAVE_PATH)
+
+func record_app_open_streak() -> void:
+	var now_unix := int(Time.get_unix_time_from_system())
+	var today_dict := Time.get_date_dict_from_unix_time(now_unix)
+	var today_str := "%04d-%02d-%02d" % [today_dict["year"], today_dict["month"], today_dict["day"]]
+	if last_open_date == today_str:
+		return
+	var yest_dict := Time.get_date_dict_from_unix_time(now_unix - 86400)
+	var yest_str := "%04d-%02d-%02d" % [yest_dict["year"], yest_dict["month"], yest_dict["day"]]
+	if last_open_date == yest_str:
+		open_streak_days += 1
+	else:
+		open_streak_days = 1
+	last_open_date = today_str
+	if open_streak_days >= STREAK_DAYS_FOR_AD_FREE:
+		ad_free_until_unix = now_unix + 86400
+		open_streak_days = 0
+		pending_streak_ad_free_notice = true
+	_save_streak_and_support_state()
+
+func mark_app_rated() -> void:
+	if not app_rated:
+		app_rated = true
+		_save_streak_and_support_state()
+
+func mark_coffee_purchased() -> void:
+	if not coffee_bought:
+		coffee_bought = true
+		_save_streak_and_support_state()
 
 func _is_test_ad_id(ad_id: String) -> bool:
 	return ad_id.begins_with(GOOGLE_TEST_PREFIX)
@@ -212,7 +284,7 @@ func _resume_game_from_ad() -> void:
 # ==============================================================================
 
 func _load_banner() -> void:
-	if not _plugin_available or not is_initialized or is_ads_removed:
+	if not _plugin_available or not is_initialized or is_ad_free():
 		return
 
 	# 1. Top Banner Ad
@@ -281,7 +353,7 @@ func set_gameplay_active(active: bool) -> void:
 
 # Non-gameplay screens: show ONLY ONE banner per screen (bottom banner, away from controls)
 func show_banner() -> void:
-	if is_ads_removed or no_fill_this_launch or gameplay_active:
+	if is_ad_free() or no_fill_this_launch or gameplay_active:
 		hide_banner()
 		return
 	_stop_gameplay_banner_timer()
@@ -318,13 +390,13 @@ func _apply_banner_visibility(show_top: bool, show_bottom: bool) -> void:
 			_load_banner()
 
 	if _banner_view_top != null:
-		if show_top and _top_banner_loaded and not no_fill_this_launch and not is_ads_removed and _banner_view_top.has_method("show"):
+		if show_top and _top_banner_loaded and not no_fill_this_launch and not is_ad_free() and _banner_view_top.has_method("show"):
 			_banner_view_top.show()
 		elif _banner_view_top.has_method("hide"):
 			_banner_view_top.hide()
 
 	if _banner_view_bottom != null:
-		if show_bottom and _bottom_banner_loaded and not no_fill_this_launch and not is_ads_removed and _banner_view_bottom.has_method("show"):
+		if show_bottom and _bottom_banner_loaded and not no_fill_this_launch and not is_ad_free() and _banner_view_bottom.has_method("show"):
 			_banner_view_bottom.show()
 		elif _banner_view_bottom.has_method("hide"):
 			_banner_view_bottom.hide()
@@ -390,7 +462,7 @@ func _create_mock_banner_panel(label_text: String, is_top: bool) -> PanelContain
 # ==============================================================================
 
 func _load_interstitial() -> void:
-	if not _plugin_available or not is_initialized or is_ads_removed or _interstitial_ad != null:
+	if not _plugin_available or not is_initialized or is_ad_free() or _interstitial_ad != null:
 		return
 
 	var loader := InterstitialAdLoader.new()
@@ -435,9 +507,13 @@ func _load_interstitial() -> void:
 	loader.load(_interstitial_ad_id, AdRequest.new(), _interstitial_cb)
 
 func _can_show_interstitial_now() -> bool:
-	if is_ads_removed or no_fill_this_launch or gameplay_active or not _plugin_available:
+	if is_ad_free() or no_fill_this_launch or gameplay_active or not _plugin_available:
 		return false
 	var now_sec := Time.get_unix_time_from_system()
+	if (now_sec - session_start_unix_sec) < MIN_SESSION_SECONDS_BEFORE_INTERSTITIAL:
+		return false
+	if (now_sec - last_rewarded_unix_sec) < INTERSTITIAL_COOLDOWN_AFTER_REWARDED_SEC:
+		return false
 	if (now_sec - last_interstitial_unix_sec) < MIN_INTERSTITIAL_INTERVAL_SEC:
 		return false
 	var cutoff := now_sec - ROLLING_HOUR_SEC
@@ -559,6 +635,7 @@ func show_rewarded(on_reward_earned: Callable = Callable()) -> bool:
 		return false
 
 func _grant_reward(amount: int, reward_type: String) -> void:
+	last_rewarded_unix_sec = Time.get_unix_time_from_system()
 	print("[AdManager] Reward Granted! Amount: %d, Type: %s" % [amount, reward_type])
 	if _pending_reward_callback.is_valid():
 		_pending_reward_callback.call(amount, reward_type)
@@ -647,6 +724,7 @@ func _on_purchase_success(product_id: String, restored: bool) -> void:
 			gm.add_coins(coins)
 		pack_purchase_verified.emit(coins, "+%d coins added. Thank you!" % coins)
 	elif product_id == PRODUCT_COFFEE:
+		mark_coffee_purchased()
 		coffee_purchased.emit("Thank you so much for the coffee! ☕")
 	elif product_id == PRODUCT_REMOVE_ADS:
 		if gm != null and gm.has_method("set_ads_removed"):
@@ -712,6 +790,7 @@ func check_in_app_update() -> void:
 		Engine.get_singleton("CandyBoyAppPlugin").call("check_in_app_update")
 
 func rate_app() -> void:
+	mark_app_rated()
 	if OS.get_name() == "Android" and Engine.has_singleton("CandyBoyAppPlugin"):
 		Engine.get_singleton("CandyBoyAppPlugin").call("request_in_app_review", PLAY_STORE_URL)
 	else:
