@@ -22,7 +22,7 @@
 
 extends Node
 
-const _ICON_120 := preload("res://addons/admob/assets/icon-120.png")
+var _ICON_120: Texture2D = load("res://addons/admob/assets/icon-120.png") if ResourceLoader.exists("res://addons/admob/assets/icon-120.png") else null
 var _GOOGLE_PLAY_ICON: Texture2D = load("res://addons/admob/assets/google_play_icon.svg") if ResourceLoader.exists("res://addons/admob/assets/google_play_icon.svg") else null
 var _FORMAT_REWARDED_INTERSTITIAL: Texture2D = load("res://addons/admob/assets/format-rewarded-interstitial.svg") if ResourceLoader.exists("res://addons/admob/assets/format-rewarded-interstitial.svg") else null
 
