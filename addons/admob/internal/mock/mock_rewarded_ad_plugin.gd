@@ -23,8 +23,8 @@
 extends Node
 
 const _ICON_120 := preload("res://addons/admob/assets/icon-120.png")
-const _GOOGLE_PLAY_ICON := preload("res://addons/admob/assets/google_play_icon.svg")
-const _FORMAT_REWARDED_INTERSTITIAL := preload("res://addons/admob/assets/format-rewarded-interstitial.svg")
+var _GOOGLE_PLAY_ICON: Texture2D = load("res://addons/admob/assets/google_play_icon.svg") if ResourceLoader.exists("res://addons/admob/assets/google_play_icon.svg") else null
+var _FORMAT_REWARDED_INTERSTITIAL: Texture2D = load("res://addons/admob/assets/format-rewarded-interstitial.svg") if ResourceLoader.exists("res://addons/admob/assets/format-rewarded-interstitial.svg") else null
 
 signal on_rewarded_ad_clicked(uid: int)
 signal on_rewarded_ad_dismissed_full_screen_content(uid: int)

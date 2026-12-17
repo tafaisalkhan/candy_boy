@@ -22,7 +22,7 @@
 
 extends Node
 
-const _FORMAT_INTERSTITIAL := preload("res://addons/admob/assets/format-interstitial.svg")
+var _FORMAT_INTERSTITIAL: Texture2D = load("res://addons/admob/assets/format-interstitial.svg") if ResourceLoader.exists("res://addons/admob/assets/format-interstitial.svg") else null
 
 signal on_interstitial_ad_clicked(uid: int)
 signal on_interstitial_ad_dismissed_full_screen_content(uid: int)
@@ -276,4 +276,3 @@ func get_response_info(_uid: int) -> Dictionary:
 		"loaded_adapter_response_info": {},
 		"response_extras": {}
 	}
-
