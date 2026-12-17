@@ -22,7 +22,7 @@
 
 extends Node
 
-const _FLOOD_IT_ICON := preload("res://addons/admob/assets/flood_it_icon.svg")
+var _FLOOD_IT_ICON: Texture2D = load("res://addons/admob/assets/flood_it_icon.svg") if ResourceLoader.exists("res://addons/admob/assets/flood_it_icon.svg") else null
 
 signal on_app_open_ad_clicked(uid: int)
 signal on_app_open_ad_dismissed_full_screen_content(uid: int)
